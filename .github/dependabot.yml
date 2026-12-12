@@ -23,6 +23,12 @@ updates:
       time: '22:00'
       timezone: Etc/UTC
     open-pull-requests-limit: 5
+    # the Behat framework of ownCloud 11.1.0 sends a boolean header value, which Guzzle 8 rejects
+    # (pull requests #6 and #8): only 7.x updates
+    ignore:
+      - dependency-name: guzzlehttp/guzzle
+        update-types:
+          - version-update:semver-major
     groups:
       minor-and-patch:
         update-types:
