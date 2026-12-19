@@ -1,11 +1,12 @@
 version: 2
+# every ecosystem is checked every day, weekends included, at 22:00 UTC ("daily" would mean
+# Monday to Friday only); security updates for new advisories do not wait for this schedule
 updates:
   - package-ecosystem: composer
     directory: "/"
     schedule:
-      interval: weekly
-      day: sunday
-      time: '22:00'
+      interval: cron
+      cronjob: '0 22 * * *'
       timezone: Etc/UTC
     open-pull-requests-limit: 5
     groups:
@@ -18,9 +19,8 @@ updates:
   - package-ecosystem: composer
     directory: "/vendor-bin/behat"
     schedule:
-      interval: weekly
-      day: sunday
-      time: '22:00'
+      interval: cron
+      cronjob: '0 22 * * *'
       timezone: Etc/UTC
     open-pull-requests-limit: 5
     # the Behat framework of ownCloud 11.1.0 sends a boolean header value, which Guzzle 8 rejects
@@ -38,9 +38,8 @@ updates:
   - package-ecosystem: composer
     directory: "/vendor-bin/owncloud-codestyle"
     schedule:
-      interval: weekly
-      day: sunday
-      time: '22:00'
+      interval: cron
+      cronjob: '0 22 * * *'
       timezone: Etc/UTC
     open-pull-requests-limit: 5
     groups:
@@ -52,9 +51,8 @@ updates:
   - package-ecosystem: composer
     directory: "/vendor-bin/phan"
     schedule:
-      interval: weekly
-      day: sunday
-      time: '22:00'
+      interval: cron
+      cronjob: '0 22 * * *'
       timezone: Etc/UTC
     open-pull-requests-limit: 5
     groups:
@@ -66,9 +64,8 @@ updates:
   - package-ecosystem: composer
     directory: "/vendor-bin/phpstan"
     schedule:
-      interval: weekly
-      day: sunday
-      time: '22:00'
+      interval: cron
+      cronjob: '0 22 * * *'
       timezone: Etc/UTC
     open-pull-requests-limit: 5
     groups:
@@ -80,9 +77,8 @@ updates:
   - package-ecosystem: npm
     directory: "/"
     schedule:
-      interval: weekly
-      day: sunday
-      time: '22:00'
+      interval: cron
+      cronjob: '0 22 * * *'
       timezone: Etc/UTC
     open-pull-requests-limit: 5
     groups:
@@ -95,9 +91,8 @@ updates:
   - package-ecosystem: npm
     directory: "/tests/ui"
     schedule:
-      interval: weekly
-      day: sunday
-      time: '22:00'
+      interval: cron
+      cronjob: '0 22 * * *'
       timezone: Etc/UTC
     open-pull-requests-limit: 5
     groups:
@@ -109,9 +104,8 @@ updates:
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
-      interval: weekly
-      day: sunday
-      time: '22:00'
+      interval: cron
+      cronjob: '0 22 * * *'
       timezone: Etc/UTC
     open-pull-requests-limit: 5
     groups:
