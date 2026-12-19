@@ -127,20 +127,22 @@ of the session. The app is designed so that
    line are no HTTP requests and are not checked (so that `occ` keeps working);
 5. **only the user's own logout switches back** – a logout that core triggers for security reasons
    (revoked or invalid session, auth header mismatch, password reset) ends the session instead; the
-   switch back requires the CSRF token of the logout link, and a logout that the user opened as a
-   page: browsers mark every request with `Sec-Fetch-*` headers that a script cannot change, and a
-   logout that is not a top-level navigation the user started (`Sec-Fetch-Mode: navigate`,
-   `Sec-Fetch-Dest: document`, `Sec-Fetch-User: ?1`) – e.g. one that a script in the impersonated
-   session sends with `fetch()` – ends the impersonation with a logout instead of switching back
-   (logged at warning level). Browsers send these headers over HTTPS and to `localhost` only; a
-   request without any of them (plain HTTP, old browsers, other clients) is taken as the user's.
-   A switch – in either direction – that fails half-way ends in a logged-out session whose token is
-   revoked;
+   switch back requires the CSRF token of the logout link, and a logout that the impersonator opened
+   as a page: browsers mark every request to an HTTPS site (or to `localhost`) with `Sec-Fetch-*`
+   headers that a script cannot change, and a logout that is not a top-level navigation started by
+   a click or key press (`Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest: document`,
+   `Sec-Fetch-User: ?1`) – e.g. one that a script in the impersonated session sends with `fetch()`,
+   loads in a frame or opens without a click – ends the impersonation with a logout instead of
+   switching back (logged at warning level). This stops a script that acts on its own, not one that
+   waits for a click of the impersonator (see "Accepted risks"). A request without any of these
+   headers (plain HTTP, old browsers, a proxy that removes them, other clients) is taken as the
+   impersonator's. A switch – in either direction – that fails half-way ends in a logged-out session
+   whose token is revoked;
 6. **it is audited** – while the impersonation lasts, the impersonated user sees its session as
-   "Impersonated by &lt;uid&gt;" in their session list and can revoke it (the session is removed
-   when the impersonation ends, and the user is not told about the impersonation otherwise, see
-   "Accepted risks"); the impersonator's own session stays listed (and revocable) in their session
-   list; every start, every end and every refusal is logged at warning
+   "Impersonated by &lt;uid&gt;" in their session list and can revoke it (the session is removed when
+   the impersonation ends, and the user is not told about the impersonation otherwise, see "Accepted
+   risks"); the impersonator's own session stays listed (and revocable) in their session list; every
+   start, every end and every refusal is logged at warning
    level with the canonical uids (and the remote address where a request causes it), and the events
    `user.afterimpersonate` and `user.afterimpersonatelogout` (with the arguments `impersonator`,
    `targetUser`, for the end `reason`, and `impersonation`: the id of the server-side record, the
@@ -198,8 +200,9 @@ one – so the restored session stays password-bound (a later password change st
 * **Administrators impersonating administrators** is allowed (an administrator can reset another
   administrator's password anyway). Group admins can never impersonate administrators.
 * **Group admins choose the members of their groups** – a group admin who may impersonate the
-  members of a delegated group can usually also add users to it (ownCloud lets group admins add the
-  users they manage to the groups they administer): in the mode "Allow group admins of specific
+  members of a delegated group can also add users to it, unless its members come from a backend
+  that ownCloud cannot change (e.g. LDAP): ownCloud lets group admins add the users they manage to
+  the groups they administer. In the mode "Allow group admins of specific
   groups", a group admin of a delegated group and of another group can make a member of the other
   group a member of the delegated one and impersonate them. Delegate a group only to group admins
   whom you trust with every user they manage – ownCloud lets them change those users' passwords
@@ -209,12 +212,18 @@ one – so the restored session stays password-bound (a later password change st
   impersonation (only about revoked credentials, point 7). An impersonation that started and ended
   while the user was not looking leaves a trace in the ownCloud log and the events of point 6 only.
 * **Scripts in the impersonated session** – while impersonating, the impersonator's browser shows the
-  user's pages. A flaw of ownCloud or of another app that lets the user place a script in their own
-  account (cross-site scripting) runs in the impersonator's browser with the user's identity and can
-  do what the user can. It cannot switch the browser back to the impersonator over HTTPS with a
-  current browser (point 5); over plain HTTP or with a browser without `Sec-Fetch-*` headers it can,
-  and it then acts with the impersonator's rights. Use HTTPS, current browsers, and do not open
-  content of the user that the task does not need.
+  user's pages. A script that the user, or somebody who shares with them, places in the account
+  through a cross-site scripting flaw of ownCloud or of another app runs in the impersonator's
+  browser with the user's identity and can do what the user can. Since 1.0.5 it cannot switch the
+  browser back to the impersonator on its own over HTTPS with a browser that sends `Sec-Fetch-*`
+  headers (point 5). It still can with one click of the impersonator: it can make "Log out" (or any
+  link) open the logout in a new tab, or keep running in another tab of the instance, and once the
+  session is switched back it acts with the impersonator's rights in the tab it runs in (all tabs
+  share the session cookie). Over plain HTTP or without these headers it needs no click. Only a full
+  logout instead of the switch back would close this. For an account whose content you do not
+  trust: impersonate in a private browser window with no other page of the instance open, and end
+  the impersonation by closing that window instead of "Log out" (it then ends at its maximum
+  duration, or run `occ impersonate:active --end`). Use HTTPS and current browsers.
 * **Group admins impersonating group admins** is refused by default. A member who is a group admin
   may administer other groups, so the impersonator would act on groups that were not delegated to
   them. The option "Allow group admins to impersonate members who are group admins themselves"
@@ -281,14 +290,18 @@ one – so the restored session stays password-bound (a later password change st
   recovery settings of an account, and add their path prefixes to `forbidden_prefixes`.
 * Keep the ownCloud log level at warning (2) or lower so that impersonations are recorded, and ship
   the log to a place the impersonators cannot change.
-* Watch for `Refused …`, `… refused: …`, `Ending impersonation …`, `… ended without a logout …`,
-  `… is not part of the impersonated session …` and `Revoked …` /
+* Watch for `… was not opened by the user as a page …` (a logout that a script may have sent from
+  an impersonated session), `Refused …`, `… refused: …`, `Ending impersonation …`,
+  `… ended without a logout …`, `… is not part of the impersonated session …` and `Revoked …` /
   `Removed the URL signing key …` log lines, or consume the three events.
 * Keep the notifications app enabled, so that account owners learn about revoked credentials.
 * Before you disable, update or remove the app: `occ impersonate:active --end --block`, continue
   only on exit status 0, and run `occ impersonate:active --unblock` after an update or when you
   enable the app again.
-* Use HTTPS, and keep `session_lifetime` / `session_keepalive` short.
+* Use HTTPS, and keep `session_lifetime` / `session_keepalive` short. Impersonate with browsers that
+  send `Sec-Fetch-*` headers (Chrome and Edge 76 or later, Firefox 90 or later, Safari 16.4 or later)
+  and make sure that a proxy in front of ownCloud passes them on; impersonate accounts whose content
+  you do not trust in a private window and close it instead of logging out ("Accepted risks").
 
 ## Security review
 
@@ -349,8 +362,10 @@ the locked dependencies checked against four advisory databases (OSV, the GitHub
 Packagist, npm). It found no vulnerability of critical, high or medium risk in the plugin. A script
 running in an impersonated session (through a cross-site scripting flaw of ownCloud or another app)
 could switch the browser back to the impersonator and act with the impersonator's rights: 1.0.5
-switches back only for a logout that the user opened as a page (point 5). Two group-admin and
-notification limits were documented as accepted risks. Outside the archive: Guzzle, used only by the
+switches back only for a logout that the impersonator opened as a page with a click (point 5); a
+script that waits for such a click still can ("Accepted risks"). Three accepted risks were added:
+group admins choose the members of their groups, the account owner is not told, and scripts in the
+impersonated session. Outside the archive: Guzzle, used only by the
 API acceptance tests, had an advisory (GHSA-jxpx-53gf-mvvw) that the advisory database Dependabot
 uses did not list yet; the release job ran code that setup-php downloads without a checksum while it
 could write to the repository; the history scan for secrets could pass without scanning. All three

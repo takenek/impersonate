@@ -1,0 +1,36 @@
+# Daily check of every lockfile of Impersonate for ownCloud 11 against the advisory databases of
+# Packagist (composer audit) and npm (npm audit), the same check as job "audit" of ci.yml.
+# Advisories appear without a commit, and Packagist has those that projects publish only in their
+# own repository, which the GitHub advisory database that Dependabot uses may get days later or
+# never. A separate workflow, so that it never cancels a run of ci.yml. GitHub stops scheduled
+# workflows of a repository without activity for 60 days: gh workflow enable advisories.yml.
+name: Dependency advisories
+
+on:
+  schedule:
+    - cron: '43 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Dependency advisories (composer audit, npm audit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.3'
+          coverage: none
+          tools: composer:v2
+      - name: Every lockfile against the advisories of Packagist and npm
+        run: tests/ci/audit-lockfiles.sh

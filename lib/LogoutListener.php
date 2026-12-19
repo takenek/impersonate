@@ -124,9 +124,12 @@ class LogoutListener {
 	 * localhost), which a script can neither set nor remove: the switch back needs a
 	 * top-level navigation (Sec-Fetch-Mode "navigate", Sec-Fetch-Dest "document") that the
 	 * user started (Sec-Fetch-User "?1"). fetch(), XMLHttpRequest, frames and navigations
-	 * that a script starts without a click of the user do not qualify. A request without
-	 * any of these headers (plain HTTP, browsers without them, other clients) can not be
-	 * told apart and is taken as before: the CSRF token decides.
+	 * that a script starts without a click of the user do not qualify. A script that waits
+	 * for a click (and, e.g., makes the logout link open in a new tab while it keeps running)
+	 * still qualifies: this stops a script that acts on its own, see SECURITY.md "Accepted
+	 * risks". A request without any of these headers (plain HTTP, browsers without them, a
+	 * proxy that removes them, other clients) can not be told apart and is taken as before:
+	 * the CSRF token decides.
 	 */
 	private function isNavigationOfTheUser(): bool {
 		$mode = (string)$this->request->getHeader('Sec-Fetch-Mode');

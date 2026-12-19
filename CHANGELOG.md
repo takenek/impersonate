@@ -10,26 +10,30 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/).
 
 Security release after an independent re-check of 1.0.4 (README section 7, SECURITY.md "Security
 review"). The re-check found no vulnerability of critical, high or medium risk in the plugin; it
-found one weakness of low risk in the plugin, two in CI and the test tooling, and three gaps in the
-documentation.
+found one weakness of low risk in the plugin, three in CI and the test tooling, and three gaps in
+the documentation.
 
 ### Upgrade notes
 - Upgrade from 1.0.4 as README section 2 describes it; from an older version read the upgrade notes
   of the versions in between first. The configuration does not change.
-- "Log out" in an impersonated session switches back to the impersonator only if the user opened the
-  logout link as a page. Browsers say so in the `Sec-Fetch-*` headers (over HTTPS and to
-  `localhost`); a logout request that is not a top-level navigation the user started – e.g. one that
-  a script sends, or a logout that ownCloud's own scripts start without a click – ends the
-  impersonation with a logout instead, and the impersonator logs in again. A warning in the log
-  ("… was not opened by the user as a page …") names the headers. A request without any of these
-  headers (plain HTTP, old browsers, other clients) switches back as before.
+- "Log out" in an impersonated session switches back to the impersonator only if the impersonator
+  opened the logout link as a page with a click or key press. Browsers say so in the `Sec-Fetch-*`
+  headers (over HTTPS and to `localhost`); a logout request that is not such a top-level navigation
+  – e.g. one that a script sends, or a logout that ownCloud's own scripts start without a click –
+  ends the impersonation with a logout instead, and the impersonator logs in again. A warning in
+  the log ("… was not opened by the user as a page …") names the headers. A request without any of
+  these headers (plain HTTP, old browsers, a proxy that removes them, other clients) switches back
+  as before.
 
 ### Security
 - A script running in an impersonated session – through a cross-site scripting flaw of ownCloud or
   of another app in the account of the impersonated user – had the CSRF token of the page and could
   send the logout request itself: the browser was switched back to the impersonator and the script
-  could go on with the impersonator's rights. The switch back now needs a logout that the user
-  opened as a page (SECURITY.md point 5); over plain HTTP the browser does not tell, use HTTPS.
+  could go on with the impersonator's rights. The switch back now needs a logout that the
+  impersonator opened as a page with a click (SECURITY.md point 5). This stops a script that acts
+  on its own; one that waits for a click of the impersonator (e.g. makes "Log out" open in a new
+  tab) still can, and over plain HTTP the browser does not tell: SECURITY.md, "Accepted risks",
+  says how to impersonate accounts whose content you do not trust.
 - SECURITY.md and README describe three accepted risks that the documentation left out or
   overstated: a group admin can add the users they manage to a delegated group and so choose whom
   they may impersonate; the impersonated user is not told about an impersonation and sees its
@@ -38,19 +42,21 @@ documentation.
 - The release is built, checked and published in three CI jobs: the job that can write to the
   repository no longer runs setup-php, which downloads PHP builds and install scripts without a
   checksum, nor npm; it publishes only the archive whose SHA-256 the build job computed.
-
-### Changed
-
-- Tests: unit, end-to-end and browser tests for the switch back (a logout sent by `fetch()`, loaded
-  in a frame or opened by a script without a click does not switch back; the user's click does).
-- CI: a new job checks every lockfile (`composer.lock`, `vendor-bin/*/composer.lock`,
-  `package-lock.json`, `tests/ui/package-lock.json`) against the advisory databases of Packagist
-  (`composer audit`) and npm (`npm audit`) on every push and pull request, before every release and
-  every day. Packagist also lists advisories that projects publish only in their own repository:
-  Guzzle's GHSA-jxpx-53gf-mvvw (2026-12-17) was not in the GitHub advisory database two days later,
-  so Dependabot raised no alert for it.
 - CI: the gitleaks scan of the history fails unless it scanned every commit (gitleaks 8.30.1 reports
   "no leaks found" when its git process dies without a message).
+- CI checks every lockfile (`composer.lock`, `vendor-bin/*/composer.lock`, `package-lock.json`,
+  `tests/ui/package-lock.json`) against the advisory databases of Packagist (`composer audit`) and
+  npm (`npm audit`) on every push and pull request, before every release, and every day (workflow
+  `advisories.yml`). Packagist also lists advisories that projects publish only in their own
+  repository: Guzzle's GHSA-jxpx-53gf-mvvw (2026-12-17) was not in the GitHub advisory database
+  two days later, so Dependabot raised no alert for it. For a release tag only `package-lock.json`,
+  from which the archive is built, blocks; an advisory in a lockfile of the QA tools is a warning.
+
+### Changed
+- Tests: unit, end-to-end and browser tests for the switch back (a logout sent by `fetch()`, loaded
+  in a frame or opened by a script without a click does not switch back; the click does). The
+  check of a request path with a line break (security-checks.sh C4) also accepts nginx with
+  ownCloud's `fastcgi_split_path_info`, which passes such a path to PHP without the path.
 - Dependabot looks for updates every day instead of every Sunday.
 - QA tools and test libraries (not part of the release archive): Guzzle 7.17.4, 7.17.5, 7.18.0 and
   7.19.1 for the Behat tests (7.17.4 fixes GHSA-fhrc-5gm6-wm85 and GHSA-q8xj-qg45-4pvq, 7.19.1 fixes

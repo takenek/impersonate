@@ -279,6 +279,20 @@ case "$code" in
 		check "$(log_count $'e2e\nforged')" 0 "... no line break of the request reaches the log"
 		;;
 	400 | 404) ok "the web server rejects a path with a line break itself ($code)" ;;
+	302 | 303)
+		# nginx with ownCloud's fastcgi_split_path_info passes no path to PHP when the path has a
+		# line break: the request reaches index.php without a path, like GET /index.php, and is
+		# redirected to the default app; the forbidden route is never reached
+		loc=$(curl -s --path-as-is -o /dev/null -w '%{redirect_url}' -b "$A" -c "$A" "$BASE/index.php/apps/oauth2/e2e%0Aforged")
+		plain=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$A" -c "$A" "$BASE/index.php")
+		direct=$(curl -s -o /dev/null -w '%{http_code}' -b "$A" -c "$A" "$BASE/index.php/apps/oauth2/e2e")
+		if [ -n "$loc" ] && [ "$loc" = "$plain" ] && [ "$direct" = 403 ]; then
+			ok "the web server passes a path with a line break to PHP without its path ($code to $loc, as GET /index.php; without the line break $direct)"
+		else
+			bad "GET with a line break in the path -> $code to '$loc' (GET /index.php: '$plain', without the line break: $direct)"
+		fi
+		check "$(log_count $'e2e\nforged')" 0 "... no line break of the request reaches the log"
+		;;
 	*) bad "GET with a line break in the path -> $code" ;;
 esac
 logout "$A" >/dev/null; check "$(whoami_ "$A")" admin "admin returned"

@@ -1,12 +1,14 @@
 # CI of Impersonate for ownCloud 11.
 #
-# - read-only token (contents: read; the release jobs also actions: read) for every job except
-#   "release", no secrets, no pull_request_target; actions are pinned to full commit SHAs
+# - read-only token (contents: read; release-check and release also actions: read) for every job
+#   except "release", no secrets, no pull_request_target; actions are pinned to full commit SHAs
 #   (Dependabot updates them);
 # - every tool comes from a lockfile: composer.lock, vendor-bin/*/composer.lock (QA tools),
 #   package-lock.json (build), tests/ui/package-lock.json (browser test);
 # - job "audit" checks every lockfile against the advisory databases of Packagist (composer audit) and
-#   npm (npm audit) on every push and pull request, before a release, and every day;
+#   npm (npm audit) on every push and pull request and before a release (tests/ci/audit-lockfiles.sh;
+#   for a release tag only the lockfile the archive is built from blocks); the workflow
+#   advisories.yml runs the same check every day;
 # - every job that needs ownCloud installs the official 11.1.0 QA build (release + tests/ + PHPUnit)
 #   from the owncloud/core GitHub release, verified by its SHA-256 (tests/ci/install-owncloud.sh),
 #   with SQLite, on PHP 8.3 (the only PHP version ownCloud 11.1 runs on);
@@ -27,11 +29,9 @@ on:
     tags: ['v*']
   pull_request:
     branches: [main]
+  # weekly run without source changes (Mondays 05:17 UTC); the daily advisory check is advisories.yml
   schedule:
-    # the whole CI once a week without source changes (Mondays 05:17 UTC) ...
     - cron: '17 5 * * 1'
-    # ... and only the dependency advisory check (job "audit") on the other days
-    - cron: '43 4 * * 0,2-6'
   workflow_dispatch:
 
 permissions:
@@ -54,8 +54,6 @@ env:
 jobs:
   tests:
     name: PHPUnit (PHP 8.3, ownCloud 11.1.0)
-    # not part of the daily dependency advisory check
-    if: github.event.schedule != '43 4 * * 0,2-6'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -84,8 +82,6 @@ jobs:
 
   phpstan:
     name: PHPStan
-    # not part of the daily dependency advisory check
-    if: github.event.schedule != '43 4 * * 0,2-6'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -117,8 +113,6 @@ jobs:
 
   phan:
     name: Phan
-    # not part of the daily dependency advisory check
-    if: github.event.schedule != '43 4 * * 0,2-6'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -150,8 +144,6 @@ jobs:
 
   coding-style:
     name: PHP-CS-Fixer
-    # not part of the daily dependency advisory check
-    if: github.event.schedule != '43 4 * * 0,2-6'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -183,34 +175,11 @@ jobs:
           php-version: '8.3'
           coverage: none
           tools: composer:v2
-      # Packagist's advisory database also has the advisories that projects publish only in their own
-      # repository; the GitHub advisory database, which Dependabot uses, may get them days later or
-      # never (Guzzle's GHSA-jxpx-53gf-mvvw of 2026-12-17 was not there two days later). Every
-      # lockfile is checked, also those of the QA tools; abandoned packages are reported only.
-      - name: Composer lockfiles (Packagist advisories)
-        run: |
-          rc=0
-          for lock in $(git ls-files -- composer.lock '*/composer.lock'); do
-            echo "::group::$lock"
-            composer audit --locked --no-plugins --abandoned=report --format=plain \
-              --working-dir="$(dirname "$lock")" || rc=1
-            echo "::endgroup::"
-          done
-          exit "$rc"
-      - name: npm lockfiles (npm advisories)
-        run: |
-          rc=0
-          for lock in $(git ls-files -- package-lock.json '*/package-lock.json'); do
-            echo "::group::$lock"
-            (cd "$(dirname "$lock")" && npm audit --package-lock-only --audit-level=low) || rc=1
-            echo "::endgroup::"
-          done
-          exit "$rc"
+      - name: Every lockfile against the advisories of Packagist and npm
+        run: tests/ci/audit-lockfiles.sh
 
   security:
     name: Secret scan (gitleaks)
-    # not part of the daily dependency advisory check
-    if: github.event.schedule != '43 4 * * 0,2-6'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -284,8 +253,6 @@ jobs:
 
   e2e:
     name: E2E, security checks, Behat and browser (ownCloud 11.1.0)
-    # not part of the daily dependency advisory check
-    if: github.event.schedule != '43 4 * * 0,2-6'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:

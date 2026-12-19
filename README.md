@@ -236,9 +236,10 @@ validates (only existing groups are kept); a group that is deleted leaves the li
 "Allow group admins to impersonate members who are group admins themselves" is switched off if it
 was given for a list with that group (save the page again to keep it; the log says so).
 
-A group admin can usually add the users they manage to the groups they administer: with "Allow
-group admins of specific groups", a group admin of a delegated group who also administers another
-group can make members of the other group impersonable (SECURITY.md, "Accepted risks").
+A group admin can add the users they manage to the groups they administer (unless the members come
+from a backend that ownCloud cannot change, e.g. LDAP): with "Allow group admins of specific
+groups", a group admin of a delegated group who also administers another group can make members of
+the other group impersonable (SECURITY.md, "Accepted risks").
 
 An impersonation can only be started in the web interface, from a browser session that was logged
 in through the login form: a request that brings credentials of its own (HTTP Basic, an app
@@ -304,9 +305,10 @@ what outlives an impersonation and records it:
   e.g. single sign-on sessions, are bounded by the maximum duration). The request during which it
   ends is refused (a logout request, `/logout`, is not), and so is a request whose check cannot be
   completed;
-* only the user's own "Log out" switches back: a logout request that a script in the impersonated
-  session sends (browsers mark it, over HTTPS) ends the impersonation with a logout, and so do
-  security logouts and a switch that fails half-way.
+* only the impersonator's own click on "Log out" switches back: a logout request that a script in the
+  impersonated session sends on its own (browsers mark it, over HTTPS) ends the impersonation with a
+  logout, and so do security logouts and a switch that fails half-way. A script that waits for a
+  click of the impersonator still gets the switch back (section 6).
 
 Details, accepted risks and a hardening checklist: [SECURITY.md](SECURITY.md).
 Report vulnerabilities privately: <https://github.com/takenek/impersonate/security/advisories/new>.
@@ -344,15 +346,21 @@ directory of the web server (`SESSION_DIR`); behind nginx with the error pages o
 configuration set `ERROR_PAGES_REPLACED=1` (the body of a refusal is then the error page that nginx
 serves instead of the app's answer; the status is still checked). `UI_LANGS` (comma-separated locale
 codes) chooses the languages in which the browser test checks the confirmation and the admin section.
+The browser test needs `BASE` on HTTPS or on `localhost` (or `127.0.0.1`): only there do browsers
+send the `Sec-Fetch-*` headers that the switch back relies on.
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs PHPUnit, PHPStan, Phan, PHP-CS-Fixer,
 a gitleaks secret scan of the tree and of every commit, a check of every lockfile against the
-advisory databases of Packagist and npm (`composer audit`, `npm audit`; also every day, since
-Packagist lists advisories that projects publish only in their own repository earlier than the
-GitHub advisory database that Dependabot uses), the HTTP end-to-end and security checks, the Behat
-API acceptance tests, a headless browser test and a check with server-side encryption against
-ownCloud 11.1.0 on PHP 8.3, and builds and publishes the release archive for signed tags.
-Dependabot looks for updates of every lockfile and of the CI actions every day.
+advisory databases of Packagist and npm (`composer audit`, `npm audit`:
+[tests/ci/audit-lockfiles.sh](tests/ci/audit-lockfiles.sh)), the HTTP end-to-end and security
+checks, the Behat API acceptance tests, a headless browser test and a check with server-side
+encryption against ownCloud 11.1.0 on PHP 8.3, and builds and publishes the release archive for
+signed tags. [.github/workflows/advisories.yml](.github/workflows/advisories.yml) runs the advisory
+check every day: advisories appear without a commit, and Packagist lists those that projects
+publish only in their own repository, which the GitHub advisory database that Dependabot uses may
+get days later or never. Dependabot looks for updates of every lockfile and of the CI actions every
+day. GitHub stops the scheduled workflows of a repository without activity for 60 days:
+`gh workflow enable advisories.yml` and `gh workflow enable ci.yml` start them again.
 
 ## 6. Known limitations
 
@@ -377,10 +385,14 @@ Dependabot looks for updates of every lockfile and of the CI actions every day.
   upgraded from an older version may still use, are not tested: there the files of the impersonated
   user cannot be decrypted while impersonating, and the impersonator's key stays in the session
   during the impersonation. Test it in your encryption mode first.
-* The switch back tells the user's click on "Log out" from a request of a script only by the
-  `Sec-Fetch-*` headers, which browsers send over HTTPS and to `localhost`: over plain HTTP a script
-  in the impersonated session (through a cross-site scripting flaw of ownCloud or another app) can
-  switch the browser back to the impersonator. Use HTTPS.
+* The switch back tells the impersonator's click on "Log out" from a request of a script only by
+  the `Sec-Fetch-*` headers, which browsers send over HTTPS and to `localhost`. A script in the
+  impersonated session (through a cross-site scripting flaw of ownCloud or another app) cannot get
+  the switch back on its own, but it can with one click of the impersonator (e.g. by making "Log
+  out" open in a new tab while it keeps running), and over plain HTTP without any click; it then
+  acts with the impersonator's rights. For an account whose content you do not trust, impersonate in
+  a private browser window and close it instead of logging out (SECURITY.md, "Accepted risks").
+  Use HTTPS.
 * Group ids that contain the character `|` cannot be selected or removed in the admin page (the
   group picker of ownCloud uses it as a separator). The page shows them and keeps them in the list;
   change them with `occ config:app:set impersonate impersonate_include_groups_list`.
@@ -419,11 +431,13 @@ follows an independent re-check of 1.0.4 on 2026-12-19 (five reviewers with diff
 each finding verified adversarially; the dependencies checked in four advisory databases): no
 vulnerability of critical, high or medium risk in the plugin. A script running in an impersonated
 session could switch the browser back to the impersonator (low; it needs a cross-site scripting flaw
-elsewhere): 1.0.5 switches back only for a logout the user opened as a page. A test library had an
-advisory that the advisory database Dependabot uses did not list yet, and the release job ran
-downloaded code with write access; both are fixed, CI now checks every lockfile daily. The
-documentation of three accepted risks was completed. The reviews covered the code of this plugin only: ownCloud itself, other apps and the configuration of
-your instance were not part of them. An automated review is not a certification: report anything
+elsewhere): 1.0.5 switches back only for a logout the impersonator opened with a click, which a
+script that waits for that click can still use (section 6). A test library had an advisory that the
+advisory database Dependabot uses did not list yet, the release job ran downloaded code with write
+access, and the history scan for secrets could pass without scanning; all three are fixed, and every
+lockfile is checked daily. Three accepted risks were added to SECURITY.md. The reviews covered the
+code of this plugin only: ownCloud itself, other apps and the configuration of your instance were
+not part of them. An automated review is not a certification: report anything
 they missed as described in SECURITY.md.
 
 ## 8. License
