@@ -305,10 +305,10 @@ what outlives an impersonation and records it:
   e.g. single sign-on sessions, are bounded by the maximum duration). The request during which it
   ends is refused (a logout request, `/logout`, is not), and so is a request whose check cannot be
   completed;
-* only the impersonator's own click on "Log out" switches back: a logout request that a script in the
+* only a logout opened with a click switches back: a logout request that a script in the
   impersonated session sends on its own (browsers mark it, over HTTPS) ends the impersonation with a
   logout, and so do security logouts and a switch that fails half-way. A script that waits for a
-  click of the impersonator still gets the switch back (section 6).
+  click of the impersonator anywhere on the page still gets the switch back (section 6).
 
 Details, accepted risks and a hardening checklist: [SECURITY.md](SECURITY.md).
 Report vulnerabilities privately: <https://github.com/takenek/impersonate/security/advisories/new>.
@@ -385,14 +385,14 @@ day. GitHub stops the scheduled workflows of a repository without activity for 6
   upgraded from an older version may still use, are not tested: there the files of the impersonated
   user cannot be decrypted while impersonating, and the impersonator's key stays in the session
   during the impersonation. Test it in your encryption mode first.
-* The switch back tells the impersonator's click on "Log out" from a request of a script only by
-  the `Sec-Fetch-*` headers, which browsers send over HTTPS and to `localhost`. A script in the
+* The switch back tells a logout opened with a click from a request of a script only by the
+  `Sec-Fetch-*` headers, which browsers send over HTTPS and to `localhost`. A script in the
   impersonated session (through a cross-site scripting flaw of ownCloud or another app) cannot get
-  the switch back on its own, but it can with one click of the impersonator (e.g. by making "Log
-  out" open in a new tab while it keeps running), and over plain HTTP without any click; it then
-  acts with the impersonator's rights. For an account whose content you do not trust, impersonate in
-  a private browser window and close it instead of logging out (SECURITY.md, "Accepted risks").
-  Use HTTPS.
+  the switch back on its own, but it can with one click of the impersonator anywhere on the page
+  (e.g. by opening the logout in a new tab while it keeps running), and over plain HTTP without any
+  click; it then acts with the impersonator's rights. For an account whose content you do not trust,
+  impersonate in a private browser window and close it instead of logging out (SECURITY.md,
+  "Accepted risks"). Use HTTPS.
 * Group ids that contain the character `|` cannot be selected or removed in the admin page (the
   group picker of ownCloud uses it as a separator). The page shows them and keeps them in the list;
   change them with `occ config:app:set impersonate impersonate_include_groups_list`.

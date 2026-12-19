@@ -125,19 +125,19 @@ of the session. The app is designed so that
    still be valid is recorded, every other request is refused with HTTP 503 too, because point 8
    cannot be checked. An error is logged for each such request. `occ` and `cron.php` on the command
    line are no HTTP requests and are not checked (so that `occ` keeps working);
-5. **only the user's own logout switches back** – a logout that core triggers for security reasons
-   (revoked or invalid session, auth header mismatch, password reset) ends the session instead; the
-   switch back requires the CSRF token of the logout link, and a logout that the impersonator opened
-   as a page: browsers mark every request to an HTTPS site (or to `localhost`) with `Sec-Fetch-*`
-   headers that a script cannot change, and a logout that is not a top-level navigation started by
-   a click or key press (`Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest: document`,
-   `Sec-Fetch-User: ?1`) – e.g. one that a script in the impersonated session sends with `fetch()`,
-   loads in a frame or opens without a click – ends the impersonation with a logout instead of
-   switching back (logged at warning level). This stops a script that acts on its own, not one that
-   waits for a click of the impersonator (see "Accepted risks"). A request without any of these
-   headers (plain HTTP, old browsers, a proxy that removes them, other clients) is taken as the
-   impersonator's. A switch – in either direction – that fails half-way ends in a logged-out session
-   whose token is revoked;
+5. **only a logout opened with a click switches back** – a logout that core triggers for security
+   reasons (revoked or invalid session, auth header mismatch, password reset) ends the session
+   instead; the switch back requires the CSRF token of the logout link, and a logout that the
+   impersonator opened as a page: browsers mark every request to an HTTPS site (or to `localhost`)
+   with `Sec-Fetch-*` headers that a script cannot change, and a logout that is not a top-level
+   navigation started by a click or key press (`Sec-Fetch-Mode: navigate`,
+   `Sec-Fetch-Dest: document`, `Sec-Fetch-User: ?1`) – e.g. one that a script in the impersonated
+   session sends with `fetch()`, loads in a frame or opens without a click – ends the impersonation
+   with a logout instead of switching back (logged at warning level). This stops a script that acts
+   on its own, not one that waits for a click of the impersonator (see "Accepted risks"). A request
+   without any of these headers (plain HTTP, old browsers, a proxy that removes them, other clients)
+   is taken as the impersonator's. A switch – in either direction – that fails half-way ends in a
+   logged-out session whose token is revoked;
 6. **it is audited** – while the impersonation lasts, the impersonated user sees its session as
    "Impersonated by &lt;uid&gt;" in their session list and can revoke it (the session is removed when
    the impersonation ends, and the user is not told about the impersonation otherwise, see "Accepted
@@ -216,14 +216,14 @@ one – so the restored session stays password-bound (a later password change st
   through a cross-site scripting flaw of ownCloud or of another app runs in the impersonator's
   browser with the user's identity and can do what the user can. Since 1.0.5 it cannot switch the
   browser back to the impersonator on its own over HTTPS with a browser that sends `Sec-Fetch-*`
-  headers (point 5). It still can with one click of the impersonator: it can make "Log out" (or any
-  link) open the logout in a new tab, or keep running in another tab of the instance, and once the
-  session is switched back it acts with the impersonator's rights in the tab it runs in (all tabs
-  share the session cookie). Over plain HTTP or without these headers it needs no click. Only a full
-  logout instead of the switch back would close this. For an account whose content you do not
-  trust: impersonate in a private browser window with no other page of the instance open, and end
-  the impersonation by closing that window instead of "Log out" (it then ends at its maximum
-  duration, or run `occ impersonate:active --end`). Use HTTPS and current browsers.
+  headers (point 5). It still can with one click of the impersonator anywhere on the page: it can
+  then open the logout in a new tab (or make "Log out" do so), or keep running in another tab of the
+  instance, and once the session is switched back it acts with the impersonator's rights in the tab
+  it runs in (all tabs share the session cookie). Over plain HTTP or without these headers it needs
+  no click. Only a full logout instead of the switch back would close this. For an account whose
+  content you do not trust: impersonate in a private browser window with no other page of the
+  instance open, and end the impersonation by closing that window instead of "Log out" (it then ends
+  at its maximum duration, or run `occ impersonate:active --end`). Use HTTPS and current browsers.
 * **Group admins impersonating group admins** is refused by default. A member who is a group admin
   may administer other groups, so the impersonator would act on groups that were not delegated to
   them. The option "Allow group admins to impersonate members who are group admins themselves"
@@ -299,7 +299,7 @@ one – so the restored session stays password-bound (a later password change st
   only on exit status 0, and run `occ impersonate:active --unblock` after an update or when you
   enable the app again.
 * Use HTTPS, and keep `session_lifetime` / `session_keepalive` short. Impersonate with browsers that
-  send `Sec-Fetch-*` headers (Chrome and Edge 76 or later, Firefox 90 or later, Safari 16.4 or later)
+  send `Sec-Fetch-*` headers (Chrome and Edge 80 or later, Firefox 90 or later, Safari 16.4 or later)
   and make sure that a proxy in front of ownCloud passes them on; impersonate accounts whose content
   you do not trust in a private window and close it instead of logging out ("Accepted risks").
 
