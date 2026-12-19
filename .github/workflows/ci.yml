@@ -1,7 +1,8 @@
 # CI of Impersonate for ownCloud 11.
 #
-# - read-only token (permissions: contents: read) for every job except "release", no secrets, no
-#   pull_request_target; actions are pinned to full commit SHAs (Dependabot updates them);
+# - read-only token (contents: read; the release jobs also actions: read) for every job except
+#   "release", no secrets, no pull_request_target; actions are pinned to full commit SHAs
+#   (Dependabot updates them);
 # - every tool comes from a lockfile: composer.lock, vendor-bin/*/composer.lock (QA tools),
 #   package-lock.json (build), tests/ui/package-lock.json (browser test);
 # - job "audit" checks every lockfile against the advisory databases of Packagist (composer audit) and
@@ -10,11 +11,14 @@
 #   from the owncloud/core GitHub release, verified by its SHA-256 (tests/ci/install-owncloud.sh),
 #   with SQLite, on PHP 8.3 (the only PHP version ownCloud 11.1 runs on);
 # - the throw-away passwords are generated per run and masked;
-# - job "release" (tags v* only, after every other job passed): the tag must be an annotated tag
-#   signed with a key of .github/release-signers as it is on main and name a commit of main, the
-#   checked-out tree must be that commit, the versions must match, the archive is built with
-#   "make dist", checked against an allow-list, installed into a fresh ownCloud as README section 2
-#   describes, and published with its SHA-256. A published archive is never replaced.
+# - release (tags v* only, after every other job passed), in three jobs: "release-build" checks that
+#   the tag is an annotated tag signed with a key of .github/release-signers as it is on main and
+#   names a commit of main, that the checked-out tree is that commit and that the versions match,
+#   builds the archive with "make dist" and checks it against an allow-list; "release-check"
+#   installs it into a fresh ownCloud as README section 2 describes; "release" publishes it with
+#   its SHA-256. Only "release" can write, and it runs no setup-php and no npm; the archive goes on
+#   only if its SHA-256 is the one "release-build" computed. A published archive is never replaced.
+#   Started by hand on a branch, "release-build" and "release-check" run as a dry run.
 name: CI
 
 on:
@@ -354,26 +358,28 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  release:
-    name: Release (signed tag, archive, publish)
-    if: startsWith(github.ref, 'refs/tags/v')
+  # The release runs in three jobs, so that no code that is downloaded at run time without a
+  # checksum (setup-php fetches PHP builds and install scripts) runs where the archive is built or
+  # where the token can write: "release-build" builds the archive without setup-php and passes its
+  # SHA-256 on as a job output, "release-check" installs it into ownCloud, and "release" (the only
+  # job with write access, without setup-php or npm) publishes it after checking it against that
+  # SHA-256. Started by hand (workflow_dispatch) on a branch, the first two jobs run as a dry run.
+  release-build:
+    name: Release archive (signed tag, build)
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     needs: [tests, phpstan, phan, coding-style, audit, security, e2e]
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: write
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      sha256: ${{ steps.build.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
-        with:
-          php-version: '8.3'
-          extensions: ${{ env.PHP_EXTENSIONS }}
-          coverage: none
-          tools: none
       - name: The tag is a signed, annotated tag of main
+        if: github.ref_type == 'tag'
         env:
           TAG: ${{ github.ref_name }}
         run: |
@@ -392,25 +398,32 @@ jobs:
           test "$(git rev-parse HEAD)" = "$(git rev-parse "$GITHUB_SHA^{commit}")" \
             || { echo "the checked-out commit is not the commit this run was started for" >&2; exit 1; }
       - name: The versions match the tag
+        id: version
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          V=${TAG#v}
-          echo "VERSION=$V" >> "$GITHUB_ENV"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            V=${TAG#v}
+          else
+            V=$(sed -nE 's|.*<version>([^<]+)</version>.*|\1|p' appinfo/info.xml)
+            echo "dry run without a tag: version $V of appinfo/info.xml, nothing is published"
+          fi
+          [[ $V =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a version: $V" >&2; exit 1; }
           grep -q "<version>$V</version>" appinfo/info.xml
           grep -q "\"version\": \"$V\"" package.json
-          grep -q "^## \[$V\] - " CHANGELOG.md
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            grep -q "^## \[$V\] - " CHANGELOG.md
+          fi
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+          echo "version=$V" >> "$GITHUB_OUTPUT"
       - name: Build the release archive
-        run: make dist
+        id: build
+        run: |
+          make dist
+          (cd build && sha256sum --check --strict "impersonate-$VERSION.tar.gz.sha256")
+          echo "sha256=$(cut -d' ' -f1 "build/impersonate-$VERSION.tar.gz.sha256")" >> "$GITHUB_OUTPUT"
       - name: The archive holds the app and nothing else
         run: tests/ci/check-archive.sh "build/impersonate-$VERSION.tar.gz" "$VERSION"
-      - name: The archive installs into ownCloud 11.1.0
-        run: |
-          p=$(openssl rand -hex 16); echo "::add-mask::$p"
-          ADMIN_PASSWORD=$p OC_DIR="$RUNNER_TEMP/owncloud" APP_ARCHIVE="build/impersonate-$VERSION.tar.gz" \
-            tests/ci/install-owncloud.sh
-          php "$RUNNER_TEMP/owncloud/occ" app:list impersonate | grep -q "Version: $VERSION"
-          php "$RUNNER_TEMP/owncloud/occ" integrity:check-app impersonate
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: impersonate-${{ env.VERSION }}
@@ -418,6 +431,67 @@ jobs:
             build/impersonate-${{ env.VERSION }}.tar.gz
             build/impersonate-${{ env.VERSION }}.tar.gz.sha256
           if-no-files-found: error
+
+  release-check:
+    name: Release archive installs into ownCloud 11.1.0
+    needs: release-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    env:
+      VERSION: ${{ needs.release-build.outputs.version }}
+      SHA256: ${{ needs.release-build.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.3'
+          extensions: ${{ env.PHP_EXTENSIONS }}
+          coverage: none
+          tools: none
+      - name: The archive is the one job release-build built
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tests/ci/fetch-release-archive.sh "$VERSION" "$SHA256" "$RUNNER_TEMP/release"
+      - name: The archive installs into ownCloud 11.1.0
+        run: |
+          p=$(openssl rand -hex 16); echo "::add-mask::$p"
+          ADMIN_PASSWORD=$p OC_DIR="$RUNNER_TEMP/owncloud" \
+            APP_ARCHIVE="$RUNNER_TEMP/release/impersonate-$VERSION.tar.gz" tests/ci/install-owncloud.sh
+          php "$RUNNER_TEMP/owncloud/occ" app:list impersonate | grep -q "Version: $VERSION"
+          php "$RUNNER_TEMP/owncloud/occ" integrity:check-app impersonate
+
+  release:
+    name: Release (publish the archive of the signed tag)
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [release-build, release-check]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      VERSION: ${{ needs.release-build.outputs.version }}
+      SHA256: ${{ needs.release-build.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The archive is the one job release-build built from the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # the checked-out commit (CHANGELOG.md for the notes) is the commit of the tag
+          git fetch --force --no-tags origin "refs/tags/$TAG:refs/tags/$TAG"
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$TAG^{commit}")" \
+            || { echo "the checked-out commit is not the commit of the tag $TAG" >&2; exit 1; }
+          test "$VERSION" = "${TAG#v}" || { echo "version $VERSION is not the one of the tag $TAG" >&2; exit 1; }
+          tests/ci/fetch-release-archive.sh "$VERSION" "$SHA256" build
       - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
