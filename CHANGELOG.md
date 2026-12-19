@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- CI: a new job checks every lockfile (`composer.lock`, `vendor-bin/*/composer.lock`,
+  `package-lock.json`, `tests/ui/package-lock.json`) against the advisory databases of Packagist
+  (`composer audit`) and npm (`npm audit`) on every push and pull request, before every release and
+  every day. Packagist also lists advisories that projects publish only in their own repository:
+  Guzzle's GHSA-jxpx-53gf-mvvw (2026-12-17) was not in the GitHub advisory database two days later,
+  so Dependabot raised no alert for it.
+- CI: the gitleaks scan of the history fails unless it scanned every commit (gitleaks 8.30.1 reports
+  "no leaks found" when its git process dies without a message).
+- Dependabot looks for updates every day instead of every Sunday.
+- QA tools and test libraries (not part of the release archive): Guzzle 7.17.4, 7.17.5, 7.18.0 and
+  7.19.1 for the Behat tests (7.17.4 fixes GHSA-fhrc-5gm6-wm85 and GHSA-q8xj-qg45-4pvq, 7.19.1 fixes
+  GHSA-jxpx-53gf-mvvw; none of them could be exploited through the tests), playwright-core 1.65.2
+  and 1.66.0 for the browser test, PHPStan 2.4.0. Dependabot no longer offers Guzzle 8 for the Behat
+  tests (the test framework of ownCloud 11.1.0 does not work with it).
+
 ## [1.0.4] - 2026-11-28
 
 Security release after a further full review of 1.0.3 (README section 7, SECURITY.md "Security

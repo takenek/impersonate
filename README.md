@@ -339,9 +339,13 @@ serves instead of the app's answer; the status is still checked). `UI_LANGS` (co
 codes) chooses the languages in which the browser test checks the confirmation and the admin section.
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs PHPUnit, PHPStan, Phan, PHP-CS-Fixer,
-a gitleaks secret scan, the HTTP end-to-end and security checks, the Behat API acceptance tests, a
-headless browser test and a check with server-side encryption against ownCloud 11.1.0 on PHP 8.3,
-and builds and publishes the release archive for signed tags.
+a gitleaks secret scan of the tree and of every commit, a check of every lockfile against the
+advisory databases of Packagist and npm (`composer audit`, `npm audit`; also every day, since
+Packagist lists advisories that projects publish only in their own repository earlier than the
+GitHub advisory database that Dependabot uses), the HTTP end-to-end and security checks, the Behat
+API acceptance tests, a headless browser test and a check with server-side encryption against
+ownCloud 11.1.0 on PHP 8.3, and builds and publishes the release archive for signed tags.
+Dependabot looks for updates of every lockfile and of the CI actions every day.
 
 ## 6. Known limitations
 

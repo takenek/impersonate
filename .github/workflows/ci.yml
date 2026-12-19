@@ -4,6 +4,8 @@
 #   pull_request_target; actions are pinned to full commit SHAs (Dependabot updates them);
 # - every tool comes from a lockfile: composer.lock, vendor-bin/*/composer.lock (QA tools),
 #   package-lock.json (build), tests/ui/package-lock.json (browser test);
+# - job "audit" checks every lockfile against the advisory databases of Packagist (composer audit) and
+#   npm (npm audit) on every push and pull request, before a release, and every day;
 # - every job that needs ownCloud installs the official 11.1.0 QA build (release + tests/ + PHPUnit)
 #   from the owncloud/core GitHub release, verified by its SHA-256 (tests/ci/install-owncloud.sh),
 #   with SQLite, on PHP 8.3 (the only PHP version ownCloud 11.1 runs on);
@@ -21,9 +23,11 @@ on:
     tags: ['v*']
   pull_request:
     branches: [main]
-  # weekly run without source changes (Mondays 05:17 UTC)
   schedule:
+    # the whole CI once a week without source changes (Mondays 05:17 UTC) ...
     - cron: '17 5 * * 1'
+    # ... and only the dependency advisory check (job "audit") on the other days
+    - cron: '43 4 * * 0,2-6'
   workflow_dispatch:
 
 permissions:
@@ -46,6 +50,8 @@ env:
 jobs:
   tests:
     name: PHPUnit (PHP 8.3, ownCloud 11.1.0)
+    # not part of the daily dependency advisory check
+    if: github.event.schedule != '43 4 * * 0,2-6'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -74,6 +80,8 @@ jobs:
 
   phpstan:
     name: PHPStan
+    # not part of the daily dependency advisory check
+    if: github.event.schedule != '43 4 * * 0,2-6'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -105,6 +113,8 @@ jobs:
 
   phan:
     name: Phan
+    # not part of the daily dependency advisory check
+    if: github.event.schedule != '43 4 * * 0,2-6'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -136,6 +146,8 @@ jobs:
 
   coding-style:
     name: PHP-CS-Fixer
+    # not part of the daily dependency advisory check
+    if: github.event.schedule != '43 4 * * 0,2-6'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -154,8 +166,47 @@ jobs:
       - name: PHP-CS-Fixer
         run: php vendor-bin/owncloud-codestyle/vendor/bin/php-cs-fixer fix -v --diff --allow-risky yes --dry-run
 
+  audit:
+    name: Dependency advisories (composer audit, npm audit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.3'
+          coverage: none
+          tools: composer:v2
+      # Packagist's advisory database also has the advisories that projects publish only in their own
+      # repository; the GitHub advisory database, which Dependabot uses, may get them days later or
+      # never (Guzzle's GHSA-jxpx-53gf-mvvw of 2026-12-17 was not there two days later). Every
+      # lockfile is checked, also those of the QA tools; abandoned packages are reported only.
+      - name: Composer lockfiles (Packagist advisories)
+        run: |
+          rc=0
+          for lock in $(git ls-files -- composer.lock '*/composer.lock'); do
+            echo "::group::$lock"
+            composer audit --locked --no-plugins --abandoned=report --format=plain \
+              --working-dir="$(dirname "$lock")" || rc=1
+            echo "::endgroup::"
+          done
+          exit "$rc"
+      - name: npm lockfiles (npm advisories)
+        run: |
+          rc=0
+          for lock in $(git ls-files -- package-lock.json '*/package-lock.json'); do
+            echo "::group::$lock"
+            (cd "$(dirname "$lock")" && npm audit --package-lock-only --audit-level=low) || rc=1
+            echo "::endgroup::"
+          done
+          exit "$rc"
+
   security:
     name: Secret scan (gitleaks)
+    # not part of the daily dependency advisory check
+    if: github.event.schedule != '43 4 * * 0,2-6'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -203,13 +254,34 @@ jobs:
             echo "the repository tracks symbolic links: $links" >&2
             exit 1
           fi
+      # gitleaks up to 8.30.1 reports "no leaks found" with status 0 when its git subprocess dies
+      # without a message (gitleaks issue #1981): it must have scanned every commit that has a text
+      # change in the history it reads (git log with the options gitleaks uses)
       - name: Scan the history
-        run: '"$RUNNER_TEMP/gitleaks/gitleaks" git --no-banner --redact --verbose --config .gitleaks.toml .'
+        run: |
+          rc=0
+          "$RUNNER_TEMP/gitleaks/gitleaks" git --no-banner --no-color --redact --verbose \
+            --config .gitleaks.toml . > "$RUNNER_TEMP/history.log" 2>&1 || rc=$?
+          sed -E 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/history.log" > "$RUNNER_TEMP/history.txt"
+          cat "$RUNNER_TEMP/history.txt"
+          if [ "$rc" -ne 0 ]; then
+            exit "$rc"
+          fi
+          scanned=$(sed -nE 's/.* ([0-9]+) commits scanned\..*/\1/p' "$RUNNER_TEMP/history.txt" | tail -n 1)
+          expected=$(git log -p -U0 --full-history --all --diff-filter=tuxdb --format='commit %H' \
+            | awk '/^commit /{c = $2; next} /^@@ /{if (!(c in seen)) {seen[c] = 1; n++}} END {print n + 0}')
+          echo "gitleaks scanned ${scanned:-no} commits; the history has $expected commits with text changes"
+          if [ -z "$scanned" ] || [ "$expected" -eq 0 ] || [ "$scanned" -ne "$expected" ]; then
+            echo "the history scan did not cover every commit" >&2
+            exit 1
+          fi
       - name: Scan the tree
         run: '"$RUNNER_TEMP/gitleaks/gitleaks" dir --no-banner --redact --verbose --config .gitleaks.toml .'
 
   e2e:
     name: E2E, security checks, Behat and browser (ownCloud 11.1.0)
+    # not part of the daily dependency advisory check
+    if: github.event.schedule != '43 4 * * 0,2-6'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -285,7 +357,7 @@ jobs:
   release:
     name: Release (signed tag, archive, publish)
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [tests, phpstan, phan, coding-style, security, e2e]
+    needs: [tests, phpstan, phan, coding-style, audit, security, e2e]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
