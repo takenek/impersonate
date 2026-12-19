@@ -1,7 +1,7 @@
 # Impersonate (`impersonate`) – log in as another user on ownCloud 11
 
 [![CI](https://github.com/takenek/impersonate/actions/workflows/ci.yml/badge.svg)](https://github.com/takenek/impersonate/actions/workflows/ci.yml)
-[![Release](https://raw.githubusercontent.com/takenek/impersonate/main/.github/badges/release-v1.0.4.svg)](https://github.com/takenek/impersonate/releases/latest)
+[![Release](https://raw.githubusercontent.com/takenek/impersonate/main/.github/badges/release-v1.0.5.svg)](https://github.com/takenek/impersonate/releases/latest)
 [![License](https://raw.githubusercontent.com/takenek/impersonate/main/.github/badges/license.svg)](LICENSE)
 
 Impersonate lets ownCloud administrators – and, if allowed, group admins – log in as another user
@@ -37,14 +37,14 @@ Version 1.x does not support ownCloud 10. On ownCloud 10 use the original app 0.
 
 ## 2. Installation
 
-1. Download `impersonate-1.0.4.tar.gz` and `impersonate-1.0.4.tar.gz.sha256` from the
+1. Download `impersonate-1.0.5.tar.gz` and `impersonate-1.0.5.tar.gz.sha256` from the
    [latest release](https://github.com/takenek/impersonate/releases/latest) and verify the archive:
 
    ```bash
-   sha256sum -c impersonate-1.0.4.tar.gz.sha256
+   sha256sum -c impersonate-1.0.5.tar.gz.sha256
    ```
 
-   The release archive is built by CI from the signed tag `v1.0.4` (see [SECURITY.md](SECURITY.md),
+   The release archive is built by CI from the signed tag `v1.0.5` (see [SECURITY.md](SECURITY.md),
    "Verifying a release"; the archive contains the SECURITY.md of its version).
 
 2. Extract it into an app directory of your ownCloud (the archive contains the folder
@@ -54,7 +54,7 @@ Version 1.x does not support ownCloud 10. On ownCloud 10 use the original app 0.
    server's group may only read them. Replace `www-data` by the group of your web server:
 
    ```bash
-   sudo tar -xzf impersonate-1.0.4.tar.gz -C /var/www/owncloud/apps-external
+   sudo tar -xzf impersonate-1.0.5.tar.gz -C /var/www/owncloud/apps-external
    sudo chown -R root:www-data /var/www/owncloud/apps-external/impersonate
    sudo chmod -R u=rwX,g=rX,o= /var/www/owncloud/apps-external/impersonate
    ```
@@ -77,7 +77,7 @@ Version 1.x does not support ownCloud 10. On ownCloud 10 use the original app 0.
    verified archive:
 
    ```bash
-   CHECK=$(mktemp -d) && tar -xzf impersonate-1.0.4.tar.gz -C "$CHECK" \
+   CHECK=$(mktemp -d) && tar -xzf impersonate-1.0.5.tar.gz -C "$CHECK" \
      && sudo diff -r "$CHECK/impersonate" /var/www/owncloud/apps-external/impersonate && echo unchanged
    ```
 
@@ -115,7 +115,7 @@ server.
    OCC="sudo -u www-data php /var/www/owncloud/occ"
    APPDIR=$($OCC app:getpath impersonate)
    echo "$APPDIR"                       # e.g. /var/www/owncloud/apps-external/impersonate
-   $OCC app:list impersonate            # Version: 1.0.3
+   $OCC app:list impersonate            # Version: 1.0.4
    ```
 
 2. Download and verify the archive of the new version (section 2, step 1).
@@ -149,8 +149,8 @@ server.
    exist yet:
 
    ```bash
-   sudo mv "$APPDIR" /root/impersonate-1.0.3-backup
-   sudo tar -xzf impersonate-1.0.4.tar.gz -C "$(dirname "$APPDIR")"
+   sudo mv "$APPDIR" /root/impersonate-1.0.4-backup
+   sudo tar -xzf impersonate-1.0.5.tar.gz -C "$(dirname "$APPDIR")"
    sudo chown -R root:www-data "$APPDIR"
    sudo chmod -R u=rwX,g=rX,o= "$APPDIR"
    ```
@@ -164,13 +164,13 @@ server.
 
    ```bash
    $OCC upgrade
-   $OCC app:list impersonate            # Version: 1.0.4
-   CHECK=$(mktemp -d) && tar -xzf impersonate-1.0.4.tar.gz -C "$CHECK" \
+   $OCC app:list impersonate            # Version: 1.0.5
+   CHECK=$(mktemp -d) && tar -xzf impersonate-1.0.5.tar.gz -C "$CHECK" \
      && sudo diff -r "$CHECK/impersonate" "$APPDIR" && echo unchanged
    $OCC impersonate:active --unblock    # the command of the app works; impersonations may start
    ```
 
-   When only the last number of the version changes (1.0.3 to 1.0.4), ownCloud takes the new
+   When only the last number of the version changes (1.0.4 to 1.0.5), ownCloud takes the new
    version over by itself at the next request or `occ` command, so `occ upgrade` may answer
    "ownCloud is already latest version" (exit status 3): that is fine. A version whose first or
    second number changes needs `occ upgrade`. Do not switch on the maintenance mode for the upgrade
@@ -180,14 +180,14 @@ server.
    changes it runs but leaves the maintenance mode on.
 
 6. To go back to the backup (only between versions whose first two numbers are the same, e.g. from
-   1.0.4 to 1.0.3), block and end the impersonations as in step 3 first, then:
+   1.0.5 to 1.0.4), block and end the impersonations as in step 3 first, then:
 
    ```bash
-   sudo mv "$APPDIR" /root/impersonate-1.0.4-removed
-   sudo mv /root/impersonate-1.0.3-backup "$APPDIR"
+   sudo mv "$APPDIR" /root/impersonate-1.0.5-removed
+   sudo mv /root/impersonate-1.0.4-backup "$APPDIR"
    # reload PHP-FPM or Apache as in step 4
    $OCC upgrade                         # "ownCloud is already latest version"
-   $OCC app:list impersonate            # Version: 1.0.3
+   $OCC app:list impersonate            # Version: 1.0.4
    ```
 
    `occ app:list` shows the version that ownCloud has registered, which the first `occ` command

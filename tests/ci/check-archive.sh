@@ -11,7 +11,7 @@
 # set-uid/set-gid/sticky bit, nothing writable by group or others), appear once and belong to 0/0;
 # the compiled templates must be there and the version must be the expected one.
 #
-#   tests/ci/check-archive.sh build/impersonate-1.0.4.tar.gz 1.0.4
+#   tests/ci/check-archive.sh build/impersonate-1.0.5.tar.gz 1.0.5
 set -euo pipefail
 archive=${1:?archive}
 version=${2:?version}

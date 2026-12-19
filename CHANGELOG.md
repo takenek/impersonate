@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [1.0.5] - 2026-12-19
+
 Security release after an independent re-check of 1.0.4 (README section 7, SECURITY.md "Security
 review"). The re-check found no vulnerability of critical, high or medium risk in the plugin; it
 found one weakness of low risk in the plugin, two in CI and the test tooling, and three gaps in the
@@ -610,7 +612,8 @@ owncloud-impersonate (0.0.2)
 owncloud-impersonate (0.0.1)
 * First release
 
-[Unreleased]: https://github.com/takenek/impersonate/compare/v1.0.4...HEAD
+[Unreleased]: https://github.com/takenek/impersonate/compare/v1.0.5...HEAD
+[1.0.5]: https://github.com/takenek/impersonate/compare/v1.0.4...v1.0.5
 [1.0.4]: https://github.com/takenek/impersonate/compare/v1.0.3...v1.0.4
 [1.0.3]: https://github.com/takenek/impersonate/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/takenek/impersonate/compare/v1.0.1...v1.0.2

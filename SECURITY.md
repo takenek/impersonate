@@ -35,14 +35,14 @@ as the tag, proves nothing.
 
 ```bash
 # the archive matches the checksum published with the release
-sha256sum -c impersonate-1.0.4.tar.gz.sha256
+sha256sum -c impersonate-1.0.5.tar.gz.sha256
 
 # the tag is signed by the release key
 git clone https://github.com/takenek/impersonate.git && cd impersonate
-git -c gpg.ssh.allowedSignersFile=.github/release-signers verify-tag v1.0.4
+git -c gpg.ssh.allowedSignersFile=.github/release-signers verify-tag v1.0.5
 
 # the archive can be rebuilt from the tag (reproducible: same content, same checksum)
-git checkout v1.0.4 && make dist && cat build/impersonate-1.0.4.tar.gz.sha256
+git checkout v1.0.5 && make dist && cat build/impersonate-1.0.5.tar.gz.sha256
 ```
 
 CI builds the archive from the commit the verified tag names and never replaces an archive that is
