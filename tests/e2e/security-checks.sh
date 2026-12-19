@@ -6,7 +6,8 @@
 # See LICENSE and COPYRIGHT for the license and the AGPL section 7 attribution terms.
 #
 # Live checks of the security properties of the impersonate app (see SECURITY.md):
-# session isolation, session id / CSRF rotation, password-bound token after switching back, refused
+# session isolation, session id / CSRF rotation, password-bound token after switching back, the
+# switch back only for a logout that the user opens as a page (not one a script sends), refused
 # credential minting (all path forms), per-request re-validation (web, OCS, WebDAV), maximum
 # duration, invalid targets, removed routes, policy disclosure and storage, malformed configuration,
 # starts without an interactive session, concurrent requests during the switch, the credential
@@ -143,6 +144,36 @@ check "$(sql "select count(*) from oc_authtoken where id>$MARK and uid='admin' a
 check "$(sql "select count(*) from oc_authtoken where id>$MARK and uid='admin' and type=0")" 1 "exactly one admin session token (parked token removed)"
 check "$(sql "select count(*) from oc_authtoken where id>$MARK and name='Impersonated by admin'")" 0 "impersonation token removed"
 check "$(active_records)" 0 "the record of the impersonation is closed"
+
+echo "== B2. only a logout the user opens as a page switches back, not one that a script sends"
+# A script in the impersonated session has the CSRF token as well; browsers mark its requests with
+# Sec-Fetch-* headers that it can not change. logout_with <jar> <header>...: GET /logout with the
+# CSRF token of the page and these headers
+logout_with() {
+	local jar=$1 t h args=()
+	shift
+	for h in "$@"; do args+=(-H "$h"); done
+	t=$(token "$jar")
+	curl -s -o /dev/null -w '%{http_code}' -c "$jar" -b "$jar" "${args[@]}" \
+		"$BASE/index.php/logout?requesttoken=$(php -r 'echo rawurlencode($argv[1]);' "$t")"
+}
+NOTPAGE=$(log_count 'was not opened by the user as a page')
+login "$A" admin "$ADMIN_PASSWORD"; check "$(imp "$A" alice)" 200 "admin impersonates alice"
+logout_with "$A" 'Sec-Fetch-Mode: cors' 'Sec-Fetch-Dest: empty' 'Sec-Fetch-Site: same-origin' >/dev/null
+check "$(whoami_ "$A")" anonymous "a logout sent by fetch() with the CSRF token -> logged out, not switched back"
+check "$(active_records)" 0 "... the impersonation is ended"
+check "$(( $(log_count 'was not opened by the user as a page') - NOTPAGE ))" 1 "... and why is logged"
+login "$A" admin "$ADMIN_PASSWORD"; check "$(imp "$A" alice)" 200 "admin impersonates alice again"
+logout_with "$A" 'Sec-Fetch-Mode: navigate' 'Sec-Fetch-Dest: iframe' 'Sec-Fetch-User: ?1' 'Sec-Fetch-Site: same-origin' >/dev/null
+check "$(whoami_ "$A")" anonymous "a logout loaded in a frame -> logged out, not switched back"
+login "$A" admin "$ADMIN_PASSWORD"; check "$(imp "$A" alice)" 200 "admin impersonates alice again"
+logout_with "$A" 'Sec-Fetch-Mode: navigate' 'Sec-Fetch-Dest: document' 'Sec-Fetch-Site: same-origin' >/dev/null
+check "$(whoami_ "$A")" anonymous "a page a script opens without a click of the user -> logged out, not switched back"
+login "$A" admin "$ADMIN_PASSWORD"; check "$(imp "$A" alice)" 200 "admin impersonates alice again"
+logout_with "$A" 'Sec-Fetch-Mode: navigate' 'Sec-Fetch-Dest: document' 'Sec-Fetch-User: ?1' 'Sec-Fetch-Site: same-origin' >/dev/null
+check "$(whoami_ "$A")" admin "the user opens the logout link -> back to admin"
+check "$(active_records)" 0 "... the impersonation is ended"
+check "$(( $(log_count 'was not opened by the user as a page') - NOTPAGE ))" 3 "only the three logouts above were not taken as the user's"
 
 echo "== C. impersonation is re-validated on every request"
 setcfg impersonate_all_groupadmins true

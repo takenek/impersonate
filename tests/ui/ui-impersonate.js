@@ -308,6 +308,30 @@ async function usersPage(page) {
     setLang('alice', aliceLang);
     await a.page.screenshot({ path: path.join(SHOTS, '03-back-to-admin.png') });
 
+    console.log('== a logout that a script of the impersonated session sends does not switch back');
+    // a script in the page has the CSRF token as well, but the browser marks its request as not
+    // opened by the user (Sec-Fetch-*): the impersonation ends with a logout, the admin is not back
+    a.requests.length = 0;
+    await usersPage(a.page);
+    await a.page.click('#userlist tr[data-test-uid="alice"] a.impersonate');
+    await Promise.all([
+      a.page.waitForURL((u) => !u.pathname.includes('/settings/users'), { timeout: 15000 }),
+      answerDialog(a.page, true),
+    ]);
+    await a.page.waitForLoadState('networkidle');
+    check(await currentUser(a.page) === 'alice', 'impersonating alice again');
+    const sent = await a.page.evaluate(async () => {
+      const r = await fetch(OC.generateUrl('/logout') + '?requesttoken=' + encodeURIComponent(OC.requestToken), { credentials: 'same-origin', redirect: 'manual' });
+      return r.type;
+    });
+    check(sent === 'opaqueredirect', `the script's logout request was answered with a redirect (${sent})`);
+    await a.page.goto(`${BASE}/index.php/apps/files/`);
+    await a.page.waitForLoadState('networkidle');
+    const after = await currentUser(a.page);
+    check(after !== 'admin' && after !== 'alice' && new URL(a.page.url()).pathname.endsWith('/login'), `logged out, not switched back to admin (user ${after}, ${new URL(a.page.url()).pathname})`);
+    await login(a.page, 'admin', ADMIN_PW);
+    check(await currentUser(a.page) === 'admin', 'admin logs in again');
+
     console.log('== admin settings panel');
     await a.page.goto(`${BASE}/index.php/settings/admin?sectionid=authentication`);
     await a.page.waitForLoadState('networkidle');

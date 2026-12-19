@@ -26,11 +26,12 @@ use Symfony\Component\EventDispatcher\GenericEvent;
  * Listener for '\OC\User\Session::pre_logout'.
  *
  * When an impersonated session is logged out by the user (core route
- * GET /logout with a valid CSRF token, while the impersonated session is still
- * valid), the logout is cancelled and the session is switched back to the
- * impersonator. Every other logout (session revoked, token invalid,
- * user disabled, auth header mismatch, password reset, ...) is a security
- * logout: the impersonation is ended and the logout proceeds.
+ * GET /logout with a valid CSRF token, opened by the user as a page, while the
+ * impersonated session is still valid), the logout is cancelled and the session
+ * is switched back to the impersonator. Every other logout (session revoked,
+ * token invalid, user disabled, auth header mismatch, password reset, a logout
+ * request that a script sent, ...) is a security logout: the impersonation is
+ * ended and the logout proceeds.
  *
  * The end event is dispatched by Util for every way an impersonation ends.
  */
@@ -70,7 +71,20 @@ class LogoutListener {
 		}
 		$remote = $this->request->getRemoteAddress();
 
-		if ($this->isUserInitiatedLogout() && $this->util->stopImpersonation()) {
+		$userLogout = $this->isUserInitiatedLogout();
+		if ($userLogout && !$this->isNavigationOfTheUser()) {
+			$userLogout = false;
+			$this->logger->warning(
+				'The logout of the impersonation of user "{target}" by "{impersonator}" was not opened by the user as a page (Sec-Fetch-Mode "{mode}", Sec-Fetch-Dest "{dest}", Sec-Fetch-User "{user}"): the session is logged out instead of switched back (from {remote})',
+				[
+					'app' => 'impersonate', 'impersonator' => $impersonator, 'target' => $target, 'remote' => $remote,
+					'mode' => self::headerForLog((string)$this->request->getHeader('Sec-Fetch-Mode')),
+					'dest' => self::headerForLog((string)$this->request->getHeader('Sec-Fetch-Dest')),
+					'user' => self::headerForLog((string)$this->request->getHeader('Sec-Fetch-User')),
+				]
+			);
+		}
+		if ($userLogout && $this->util->stopImpersonation()) {
 			$event->setArgument('cancel', true);
 			$this->logger->warning(
 				'User "{impersonator}" stopped impersonating user "{target}" (from {remote})',
@@ -97,5 +111,38 @@ class LogoutListener {
 		}
 		$path = ImpersonationGuard::normalizedPath($this->request);
 		return $path === '/logout' && $this->request->passesCSRFCheck();
+	}
+
+	/**
+	 * Did the user open the logout link as a page? The CSRF token is in every page of the
+	 * impersonated session, so it does not tell the user's click from a script that runs in
+	 * that session (e.g. through a cross-site scripting flaw of ownCloud or of another app
+	 * in the account of the impersonated user). Such a script could otherwise switch the
+	 * browser back to the impersonator and go on with the impersonator's rights.
+	 *
+	 * Browsers mark every request with the Sec-Fetch-* headers (over HTTPS and from
+	 * localhost), which a script can neither set nor remove: the switch back needs a
+	 * top-level navigation (Sec-Fetch-Mode "navigate", Sec-Fetch-Dest "document") that the
+	 * user started (Sec-Fetch-User "?1"). fetch(), XMLHttpRequest, frames and navigations
+	 * that a script starts without a click of the user do not qualify. A request without
+	 * any of these headers (plain HTTP, browsers without them, other clients) can not be
+	 * told apart and is taken as before: the CSRF token decides.
+	 */
+	private function isNavigationOfTheUser(): bool {
+		$mode = (string)$this->request->getHeader('Sec-Fetch-Mode');
+		$dest = (string)$this->request->getHeader('Sec-Fetch-Dest');
+		$user = (string)$this->request->getHeader('Sec-Fetch-User');
+		$site = (string)$this->request->getHeader('Sec-Fetch-Site');
+		if ($mode === '' && $dest === '' && $user === '' && $site === '') {
+			return true;
+		}
+		return $mode === 'navigate' && $dest === 'document' && $user === '?1';
+	}
+
+	/**
+	 * A header value as it is written to the log: one line, printable, short.
+	 */
+	private static function headerForLog(string $value): string {
+		return CredentialCleanup::printable(\substr($value, 0, 64));
 	}
 }

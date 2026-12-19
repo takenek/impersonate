@@ -7,8 +7,8 @@
 Impersonate lets ownCloud administrators – and, if allowed, group admins – log in as another user
 for helpdesk work: see what the user sees, fix their configuration, act in legacy accounts. A new
 column in the user management lists an icon next to every user that may be impersonated; a click
-asks for confirmation and switches the session. A banner shows whom you are impersonating; logging
-out returns you to your own session.
+asks for confirmation and switches the session. A banner shows whom you are impersonating; "Log out"
+returns you to your own session.
 
 Created and maintained by **[Marek Królikowski (TaKeN)](https://github.com/takenek)**,
 operating as **TaKeN.PL Usługi Informatyczne Marek Królikowski**.
@@ -103,7 +103,8 @@ Read the "Upgrade notes" of the versions between yours and the new one in
 [CHANGELOG.md](CHANGELOG.md) first: 1.0.1 changes behaviour (no start through the API, maximum
 duration, group admins as targets, confirmation, background jobs); 1.0.2 and 1.0.3 change neither
 the configuration nor the behaviour; 1.0.4 changes the exit status of `occ impersonate:active --end`
-and the behaviour in failure and edge cases (its upgrade notes). Disable nothing: the settings are
+and the behaviour in failure and edge cases (its upgrade notes); 1.0.5 switches back only for a
+logout that the user opened as a page (its upgrade notes). Disable nothing: the settings are
 kept. Run the commands in one shell, in the folder that holds the archive of the new version;
 replace `/var/www/owncloud` and `www-data` by the folder of your ownCloud and the user of your web
 server.
@@ -235,6 +236,10 @@ validates (only existing groups are kept); a group that is deleted leaves the li
 "Allow group admins to impersonate members who are group admins themselves" is switched off if it
 was given for a list with that group (save the page again to keep it; the log says so).
 
+A group admin can usually add the users they manage to the groups they administer: with "Allow
+group admins of specific groups", a group admin of a delegated group who also administers another
+group can make members of the other group impersonable (SECURITY.md, "Accepted risks").
+
 An impersonation can only be started in the web interface, from a browser session that was logged
 in through the login form: a request that brings credentials of its own (HTTP Basic, an app
 password, a token) is refused, and so is a session that such a request created.
@@ -280,8 +285,9 @@ what outlives an impersonation and records it:
   the events `user.afterimpersonate` and `user.afterimpersonatelogout` (with the reason)
   are dispatched. An impersonation whose session just expires is ended and reported by a background
   job;
-* the impersonated user sees the session as "Impersonated by &lt;uid&gt;" in Personal → Security and
-  can revoke it;
+* while the impersonation lasts, the impersonated user sees the session as "Impersonated by
+  &lt;uid&gt;" in Personal → Security and can revoke it; the session is removed when it ends, and the
+  user gets no notification about the impersonation;
 * the impersonator's login password and other identity-bound session data are never available to the
   impersonated session;
 * app passwords (`POST /settings/personal/authtokens`), the URL signing key
@@ -298,8 +304,9 @@ what outlives an impersonation and records it:
   e.g. single sign-on sessions, are bounded by the maximum duration). The request during which it
   ends is refused (a logout request, `/logout`, is not), and so is a request whose check cannot be
   completed;
-* only the user's own "Log out" switches back; security logouts end the session, and so does a
-  switch that fails half-way.
+* only the user's own "Log out" switches back: a logout request that a script in the impersonated
+  session sends (browsers mark it, over HTTPS) ends the impersonation with a logout, and so do
+  security logouts and a switch that fails half-way.
 
 Details, accepted risks and a hardening checklist: [SECURITY.md](SECURITY.md).
 Report vulnerabilities privately: <https://github.com/takenek/impersonate/security/advisories/new>.
@@ -370,6 +377,10 @@ Dependabot looks for updates of every lockfile and of the CI actions every day.
   upgraded from an older version may still use, are not tested: there the files of the impersonated
   user cannot be decrypted while impersonating, and the impersonator's key stays in the session
   during the impersonation. Test it in your encryption mode first.
+* The switch back tells the user's click on "Log out" from a request of a script only by the
+  `Sec-Fetch-*` headers, which browsers send over HTTPS and to `localhost`: over plain HTTP a script
+  in the impersonated session (through a cross-site scripting flaw of ownCloud or another app) can
+  switch the browser back to the impersonator. Use HTTPS.
 * Group ids that contain the character `|` cannot be selected or removed in the admin page (the
   group picker of ownCloud uses it as a separator). The page shows them and keeps them in the list;
   change them with `occ config:app:set impersonate impersonate_include_groups_list`.
@@ -403,8 +414,15 @@ review covered (an independent review of its changes was part of the release). R
 the result of a further full review of 1.0.3 on 2026-11-28 (no vulnerability of critical, high or
 medium risk; twelve of low risk and nineteen observations, mostly in failure paths, maintenance
 procedures and the release tooling): every finding that can be fixed within the plugin is fixed
-and tested on ownCloud 11.1.0 (SQLite, MariaDB with Apache, PostgreSQL with nginx). The
-reviews covered the code of this plugin only: ownCloud itself, other apps and the configuration of
+and tested on ownCloud 11.1.0 (SQLite, MariaDB with Apache, PostgreSQL with nginx). Release 1.0.5
+follows an independent re-check of 1.0.4 on 2026-12-19 (five reviewers with different approaches,
+each finding verified adversarially; the dependencies checked in four advisory databases): no
+vulnerability of critical, high or medium risk in the plugin. A script running in an impersonated
+session could switch the browser back to the impersonator (low; it needs a cross-site scripting flaw
+elsewhere): 1.0.5 switches back only for a logout the user opened as a page. A test library had an
+advisory that the advisory database Dependabot uses did not list yet, and the release job ran
+downloaded code with write access; both are fixed, CI now checks every lockfile daily. The
+documentation of three accepted risks was completed. The reviews covered the code of this plugin only: ownCloud itself, other apps and the configuration of
 your instance were not part of them. An automated review is not a certification: report anything
 they missed as described in SECURITY.md.
 

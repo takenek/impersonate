@@ -57,12 +57,20 @@ class LogoutListenerTest extends TestCase {
 		);
 	}
 
-	private function request(string $method, string $path, bool $csrfOk = true): void {
+	/**
+	 * @param array<string, string> $headers request headers (missing ones are '', as in core)
+	 */
+	private function request(string $method, string $path, bool $csrfOk = true, array $headers = []): void {
 		$this->request->method('getMethod')->willReturn($method);
 		$this->request->method('getPathInfo')->willReturn($path);
 		$this->request->method('getRawPathInfo')->willReturn($path);
 		$this->request->method('passesCSRFCheck')->willReturn($csrfOk);
+		$this->request->method('getHeader')->willReturnCallback(function (string $name) use ($headers) {
+			return $headers[$name] ?? '';
+		});
 	}
+
+	private const CLICK = ['Sec-Fetch-Mode' => 'navigate', 'Sec-Fetch-Dest' => 'document', 'Sec-Fetch-User' => '?1', 'Sec-Fetch-Site' => 'same-origin'];
 
 	public function testNotImpersonating(): void {
 		$this->util->method('getImpersonatorUid')->willReturn(null);
@@ -95,6 +103,69 @@ class LogoutListenerTest extends TestCase {
 		$event = new GenericEvent(null, ['cancel' => false]);
 		$this->listener->onPreLogout($event);
 		$this->assertTrue($event->getArgument('cancel'));
+	}
+
+	public function testTheUserClickingLogOutSwitchesBack(): void {
+		$this->util->method('getImpersonatorUid')->willReturn('admin');
+		$this->request('GET', '/logout', true, self::CLICK);
+		$this->util->expects($this->once())->method('stopImpersonation')->willReturn(true);
+		$this->util->expects($this->never())->method('endImpersonation');
+		$event = new GenericEvent(null, ['cancel' => false]);
+		$this->listener->onPreLogout($event);
+		$this->assertTrue($event->getArgument('cancel'));
+	}
+
+	public static function logoutNotOpenedByTheUserProvider(): array {
+		$click = self::CLICK;
+		return [
+			'fetch()' => [['Sec-Fetch-Mode' => 'cors', 'Sec-Fetch-Dest' => 'empty', 'Sec-Fetch-Site' => 'same-origin']],
+			'fetch() with mode same-origin' => [['Sec-Fetch-Mode' => 'same-origin', 'Sec-Fetch-Dest' => 'empty', 'Sec-Fetch-Site' => 'same-origin']],
+			'frame' => [['Sec-Fetch-Dest' => 'iframe'] + $click],
+			'image' => [['Sec-Fetch-Mode' => 'no-cors', 'Sec-Fetch-Dest' => 'image', 'Sec-Fetch-Site' => 'same-origin']],
+			'navigation a script started without a click' => [['Sec-Fetch-Mode' => 'navigate', 'Sec-Fetch-Dest' => 'document', 'Sec-Fetch-Site' => 'same-origin']],
+			'only one of the headers' => [['Sec-Fetch-Site' => 'same-origin']],
+			'user flag of another value' => [['Sec-Fetch-User' => '?0'] + $click],
+			'upper case values' => [['Sec-Fetch-Mode' => 'NAVIGATE', 'Sec-Fetch-Dest' => 'DOCUMENT', 'Sec-Fetch-User' => '?1']],
+		];
+	}
+
+	/**
+	 * A script that runs in the impersonated session has the CSRF token of the page as well: a
+	 * logout it sends ends the impersonation with a logout and does not switch back.
+	 *
+	 * @dataProvider logoutNotOpenedByTheUserProvider
+	 * @param array<string, string> $headers
+	 */
+	public function testALogoutNotOpenedByTheUserLogsOut(array $headers): void {
+		$this->util->method('getImpersonatorUid')->willReturn('admin');
+		$this->request('GET', '/logout', true, $headers);
+		$this->util->expects($this->never())->method('stopImpersonation');
+		$this->util->expects($this->once())->method('endImpersonation')->with(Util::REASON_LOGOUT);
+		$messages = [];
+		$this->logger->method('warning')->willReturnCallback(function (string $message, array $context) use (&$messages) {
+			$messages[] = [$message, $context];
+		});
+		$event = new GenericEvent(null, ['cancel' => false]);
+		$this->listener->onPreLogout($event);
+		$this->assertFalse($event->getArgument('cancel'));
+		$this->assertCount(2, $messages);
+		$this->assertStringContainsString('was not opened by the user as a page', $messages[0][0]);
+		$this->assertSame('admin', $messages[0][1]['impersonator']);
+		$this->assertSame('alice', $messages[0][1]['target']);
+		$this->assertSame($headers['Sec-Fetch-Mode'] ?? '', $messages[0][1]['mode']);
+	}
+
+	public function testHeaderValuesAreLoggedAsOnePrintableLine(): void {
+		$this->util->method('getImpersonatorUid')->willReturn('admin');
+		$this->request('GET', '/logout', true, ['Sec-Fetch-Mode' => "cors\r\nforged line", 'Sec-Fetch-Dest' => \str_repeat('x', 500)]);
+		$this->util->method('stopImpersonation')->willReturn(true);
+		$contexts = [];
+		$this->logger->method('warning')->willReturnCallback(function (string $message, array $context) use (&$contexts) {
+			$contexts[] = $context;
+		});
+		$this->listener->onPreLogout(new GenericEvent(null, ['cancel' => false]));
+		$this->assertSame('cors forged line', $contexts[0]['mode']);
+		$this->assertLessThanOrEqual(64, \strlen($contexts[0]['dest']));
 	}
 
 	public function testUserLogoutThatCanNotSwitchBackLogsOut(): void {

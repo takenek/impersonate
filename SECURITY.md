@@ -46,8 +46,11 @@ git checkout v1.0.4 && make dist && cat build/impersonate-1.0.4.tar.gz.sha256
 ```
 
 CI builds the archive from the commit the verified tag names and never replaces an archive that is
-published: a second run of the release job compares the published files with the ones it built and
-fails if they differ. The verification is a step of the workflow of the tagged commit, so it guards against
+published: a second run of the release jobs compares the published files with the ones it built and
+fails if they differ. The archive is built in a job without write access that runs no code
+downloaded without a checksum (no setup-php), and only the job that publishes it can write; that job
+runs neither setup-php nor npm and publishes the archive only if its SHA-256 is the one the build
+job computed. The verification is a step of the workflow of the tagged commit, so it guards against
 mistakes; against somebody who can write to the repository, the tag rules of the repository
 (creation by the maintainer only, no moving or deleting) and the three checks above are what counts.
 
@@ -124,11 +127,20 @@ of the session. The app is designed so that
    line are no HTTP requests and are not checked (so that `occ` keeps working);
 5. **only the user's own logout switches back** – a logout that core triggers for security reasons
    (revoked or invalid session, auth header mismatch, password reset) ends the session instead; the
-   switch back requires the CSRF token of the logout link. A switch – in either direction – that
-   fails half-way ends in a logged-out session whose token is revoked;
-6. **it is visible and audited** – the impersonated user sees the session as
-   "Impersonated by &lt;uid&gt;" and can revoke it; the impersonator's own session stays listed (and
-   revocable) in their session list; every start, every end and every refusal is logged at warning
+   switch back requires the CSRF token of the logout link, and a logout that the user opened as a
+   page: browsers mark every request with `Sec-Fetch-*` headers that a script cannot change, and a
+   logout that is not a top-level navigation the user started (`Sec-Fetch-Mode: navigate`,
+   `Sec-Fetch-Dest: document`, `Sec-Fetch-User: ?1`) – e.g. one that a script in the impersonated
+   session sends with `fetch()` – ends the impersonation with a logout instead of switching back
+   (logged at warning level). Browsers send these headers over HTTPS and to `localhost` only; a
+   request without any of them (plain HTTP, old browsers, other clients) is taken as the user's.
+   A switch – in either direction – that fails half-way ends in a logged-out session whose token is
+   revoked;
+6. **it is audited** – while the impersonation lasts, the impersonated user sees its session as
+   "Impersonated by &lt;uid&gt;" in their session list and can revoke it (the session is removed
+   when the impersonation ends, and the user is not told about the impersonation otherwise, see
+   "Accepted risks"); the impersonator's own session stays listed (and revocable) in their session
+   list; every start, every end and every refusal is logged at warning
    level with the canonical uids (and the remote address where a request causes it), and the events
    `user.afterimpersonate` and `user.afterimpersonatelogout` (with the arguments `impersonator`,
    `targetUser`, for the end `reason`, and `impersonation`: the id of the server-side record, the
@@ -185,6 +197,24 @@ one – so the restored session stays password-bound (a later password change st
 * **Second factor** – impersonation does not ask for the user's second factor.
 * **Administrators impersonating administrators** is allowed (an administrator can reset another
   administrator's password anyway). Group admins can never impersonate administrators.
+* **Group admins choose the members of their groups** – a group admin who may impersonate the
+  members of a delegated group can usually also add users to it (ownCloud lets group admins add the
+  users they manage to the groups they administer): in the mode "Allow group admins of specific
+  groups", a group admin of a delegated group and of another group can make a member of the other
+  group a member of the delegated one and impersonate them. Delegate a group only to group admins
+  whom you trust with every user they manage – ownCloud lets them change those users' passwords
+  anyway – or delegate only groups whose group admins administer no other group.
+* **The account owner is not told** – the impersonated user sees the session "Impersonated by
+  &lt;uid&gt;" only while the impersonation lasts; the app sends them no notification about the
+  impersonation (only about revoked credentials, point 7). An impersonation that started and ended
+  while the user was not looking leaves a trace in the ownCloud log and the events of point 6 only.
+* **Scripts in the impersonated session** – while impersonating, the impersonator's browser shows the
+  user's pages. A flaw of ownCloud or of another app that lets the user place a script in their own
+  account (cross-site scripting) runs in the impersonator's browser with the user's identity and can
+  do what the user can. It cannot switch the browser back to the impersonator over HTTPS with a
+  current browser (point 5); over plain HTTP or with a browser without `Sec-Fetch-*` headers it can,
+  and it then acts with the impersonator's rights. Use HTTPS, current browsers, and do not open
+  content of the user that the task does not need.
 * **Group admins impersonating group admins** is refused by default. A member who is a group admin
   may administer other groups, so the impersonator would act on groups that were not delegated to
   them. The option "Allow group admins to impersonate members who are group admins themselves"
@@ -311,5 +341,20 @@ PHP's built-in server, on MariaDB behind Apache with mod_php and on PostgreSQL b
 PHP-FPM.
 What remains is stated above: the deny-list is a list (point 3), and the behaviour of ownCloud
 itself, of other apps and of a concrete installation was not part of the review.
+
+Version 1.0.5 follows an independent re-check of version 1.0.4 on 2026-12-19: five reviewers with
+different approaches (authorization, session and lifecycle, browser code, supply chain and CI, the
+known weaknesses of other impersonation apps), each finding verified by an adversarial reviewer, and
+the locked dependencies checked against four advisory databases (OSV, the GitHub advisory database,
+Packagist, npm). It found no vulnerability of critical, high or medium risk in the plugin. A script
+running in an impersonated session (through a cross-site scripting flaw of ownCloud or another app)
+could switch the browser back to the impersonator and act with the impersonator's rights: 1.0.5
+switches back only for a logout that the user opened as a page (point 5). Two group-admin and
+notification limits were documented as accepted risks. Outside the archive: Guzzle, used only by the
+API acceptance tests, had an advisory (GHSA-jxpx-53gf-mvvw) that the advisory database Dependabot
+uses did not list yet; the release job ran code that setup-php downloads without a checksum while it
+could write to the repository; the history scan for secrets could pass without scanning. All three
+are fixed, and CI checks every lockfile against Packagist and npm every day
+([CHANGELOG.md](CHANGELOG.md), 1.0.5).
 
 `tests/e2e/security-checks.sh` checks the properties above on a live instance in CI.
