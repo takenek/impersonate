@@ -75,12 +75,6 @@ return [
 	// This is an incremental step in migrating away from null_casts_as_any_type.
 	// If null_casts_as_any_type is true, this has no effect.
     "null_casts_as_any_type" => true,
-	// Backwards Compatibility Checking. This is slow
-	// and expensive, but you should consider running
-	// it before upgrading your version of PHP to a
-	// new version that has backward compatibility
-	// breaks.
-    'backward_compatibility_checks' => false,
 	// The initial scan of the function's code block has no
 	// type information for `$arg`. It isn't until we see
 	// the call and rescan test()'s code block that we can
